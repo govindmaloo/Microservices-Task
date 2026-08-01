@@ -1,28 +1,81 @@
 # Microservices Kubernetes Deployment
 
-Deploy four Node.js microservices on Kubernetes using Minikube, with ClusterIP service discovery and optional Ingress routing.
+Deploy four Node.js microservices on **Minikube** with ClusterIP service discovery, health probes, resource limits, and optional Ingress routing.
 
-All Kubernetes artifacts for this task live in this folder (`kubernetes/`), except screenshots which stay under `../screenshots/k8s/`. Planning docs stay in `../docs/`.
+## Architecture
 
-| Service         | Port | Role                                      |
-|-----------------|------|-------------------------------------------|
-| User Service    | 3000 | Returns list of users                     |
-| Product Service | 3001 | Returns list of products                  |
-| Order Service   | 3002 | Manages orders (GET/POST)                 |
-| Gateway Service | 3003 | Proxies `/api/*` to backend services      |
+```text
+                         ┌──────────────────────────────────────────────┐
+                         │                   Minikube                   │
+                         │                                              │
+  Client ──curl/port-fwd─►│  gateway-service :3003 (ClusterIP)           │
+                         │         │                                    │
+                         │         ├── USER_SERVICE_URL ──► user :3000  │
+                         │         ├── PRODUCT_SERVICE_URL ► product:3001│
+                         │         └── ORDER_SERVICE_URL ──► order :3002 │
+                         │                                              │
+                         │  (Bonus) Ingress  microservices.local         │
+                         │    /api/users    → user-service              │
+                         │    /api/products → product-service           │
+                         │    /api/orders   → order-service             │
+                         │    /             → gateway-service           │
+                         └──────────────────────────────────────────────┘
+```
 
-Gateway calls backends by Kubernetes DNS names (`user-service`, `product-service`, `order-service`) — the same hostnames used in Docker Compose.
+```mermaid
+flowchart LR
+  Client([Client]) --> GW[gateway-service :3003]
+  Client -.->|optional Ingress| ING[Ingress]
+  ING --> GW
+  ING --> US[user-service :3000]
+  ING --> PS[product-service :3001]
+  ING --> OS[order-service :3002]
+  GW -->|ClusterIP DNS| US
+  GW -->|ClusterIP DNS| PS
+  GW -->|ClusterIP DNS| OS
+```
+
+
+
+The gateway reaches backends using Kubernetes Service DNS names via environment variables (`USER_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `ORDER_SERVICE_URL`).
+
+## Application Components
+
+
+| Service         | Port | Image                    | Endpoints                                    |
+| --------------- | ---- | ------------------------ | -------------------------------------------- |
+| User Service    | 3000 | `user-service:latest`    | `GET /health`, `GET /users`                  |
+| Product Service | 3001 | `product-service:latest` | `GET /health`, `GET /products`               |
+| Order Service   | 3002 | `order-service:latest`   | `GET /health`, `GET /orders`, `POST /orders` |
+| Gateway Service | 3003 | `gateway-service:latest` | `GET /health`, `GET/POST /api/*`             |
+
+
+
+
+## What Each Deployment Includes
+
+Per assignment requirements, every Deployment has:
+
+- Correct container image + `imagePullPolicy: Never` (local Minikube images)
+- Resource **requests** and **limits**
+- Environment variables
+- Liveness and readiness probes on `/health`
+- Labels and selectors (`app: <service-name>`)
+
+Every Service is **ClusterIP** with matching selectors for in-cluster discovery.
 
 ## Prerequisites
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine)
+- Docker Desktop (or Docker Engine)
 - [Minikube](https://minikube.sigs.k8s.io/docs/start/)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
 
-## Folder Structure
 
-```
-kubernetes/                 # manifests + this README
+
+## Project Structure
+
+```text
+submission/
 ├── deployments/
 │   ├── user-service.yaml
 │   ├── product-service.yaml
@@ -33,32 +86,44 @@ kubernetes/                 # manifests + this README
 │   ├── product-service.yaml
 │   ├── order-service.yaml
 │   └── gateway-service.yaml
-├── ingress/                  # Bonus (optional)
+├── ingress/                 # Bonus
 │   └── ingress.yaml
+├── screenshots/
+│   ├── pods.png
+│   ├── logs.png
+│   ├── service-test.png
+│   ├── service-test-browser.png
+│   ├── minikube-status.png
+│   ├── ingress-enable.png
+│   ├── ingress-port-forward.png
+│   ├── ingress-curl-users.png
+│   └── ingress-test.png
 └── README.md
-
-screenshots/                # shared evidence folder (repo root)
-├── *.png                   # Docker Compose screenshots
-└── k8s/                    # this assignment (Minikube / kubectl)
-    ├── pods.png
-    ├── logs.png
-    └── service-test.png
 ```
 
-App source and Dockerfiles: `../Microservices/`. Optional Compose smoke test: `../docker-compose.yml` (see `../docs/docker-compose.md`).
+> In this repository: manifests under `kubernetes/`, screenshots under `screenshots/k8s/`. Source/Dockerfiles are in `Microservices/`.
 
-Commands below assume the **repository root** as the working directory.
+
 
 ## 1. Minikube Setup
 
 ```bash
+# Start Minikube (Docker driver on macOS/Windows)
 minikube start --driver=docker
+
+# Use Minikube's Docker daemon so images are available to the cluster
 eval $(minikube docker-env)
+
+# Verify
 kubectl cluster-info
 kubectl get nodes
 ```
 
-## 2. Build Images Inside Minikube
+Minikube status — cluster Running / node Ready
+
+## 2. Build Container Images
+
+Run from the **repository root** (where `Microservices/` exists), with `eval $(minikube docker-env)` still active:
 
 ```bash
 docker build -t user-service:latest ./Microservices/user-service
@@ -67,34 +132,48 @@ docker build -t order-service:latest ./Microservices/order-service
 docker build -t gateway-service:latest ./Microservices/gateway-service
 ```
 
-In each Deployment, set `imagePullPolicy: Never` (or `IfNotPresent`) so Kubernetes uses the locally built images.
+
 
 ## 3. Deploy with kubectl
+
+From the folder that contains `deployments/` and `services/` (this directory, or the unzipped submission):
+
+```bash
+kubectl apply -f deployments/
+kubectl apply -f services/
+```
+
+From the repository root instead:
 
 ```bash
 kubectl apply -f kubernetes/deployments/
 kubectl apply -f kubernetes/services/
-
-# Bonus: Ingress (optional)
-minikube addons enable ingress
-kubectl apply -f kubernetes/ingress/
 ```
+
+Check status:
 
 ```bash
 kubectl get pods
 kubectl get svc
 kubectl get deployments
+kubectl get endpoints
 ```
 
-All pods should reach `Running` / `Ready`.
+All pods should be `Running` and `Ready`.
 
-## 4. Validate Inter-Service Communication
+Running pods, ClusterIP services, and endpoints
 
-### Option A — Port-forward
+## 4. Test Service Communication
+
+
+
+### Port-forward (recommended)
 
 ```bash
 kubectl port-forward svc/gateway-service 3003:3003
 ```
+
+In another terminal:
 
 ```bash
 curl http://localhost:3003/health
@@ -107,17 +186,30 @@ curl -X POST http://localhost:3003/api/orders \
   -d '{"userId": 1, "productId": 2}'
 ```
 
+Port-forward + curl tests via gatewayBrowser check — [http://localhost:3003/api/users](http://localhost:3003/api/users)
+
+Direct services:
+
 ```bash
 kubectl port-forward svc/user-service 3000:3000
+# curl http://localhost:3000/users
+
 kubectl port-forward svc/product-service 3001:3001
+# curl http://localhost:3001/products
+
 kubectl port-forward svc/order-service 3002:3002
+# curl http://localhost:3002/orders
 ```
 
-### Option B — In-cluster DNS
+
+
+### In-cluster DNS (ClusterIP discovery)
 
 ```bash
 kubectl run curl-test --rm -it --image=curlimages/curl --restart=Never -- sh
 ```
+
+Inside the pod:
 
 ```sh
 curl http://user-service:3000/users
@@ -126,47 +218,95 @@ curl http://order-service:3002/orders
 curl http://gateway-service:3003/api/users
 ```
 
-### Option C — Logs
+
+
+### Logs
 
 ```bash
 kubectl logs -l app=gateway-service
 kubectl logs -l app=user-service
+kubectl logs -l app=product-service
 kubectl logs -l app=order-service
 ```
 
+Logs and in-cluster ClusterIP communication
+
 ## 5. Bonus: Ingress
 
+Enable the addon and apply rules:
+
 ```bash
-minikube tunnel
-echo "$(minikube ip) microservices.local" | sudo tee -a /etc/hosts
+minikube addons enable ingress
+
+# Wait until the controller is Ready
+kubectl wait --namespace ingress-nginx \
+  --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller \
+  --timeout=180s
+
+kubectl apply -f ingress/
+# or from repo root: kubectl apply -f kubernetes/ingress/
+
+kubectl get ingress
 ```
 
-Routes (see `ingress/ingress.yaml`):
+Enable Minikube ingress addon
 
-| Path            | Backend              |
-|-----------------|----------------------|
-| `/api/users`    | user-service:3000    |
-| `/api/products` | product-service:3001 |
-| `/api/orders`   | order-service:3002   |
-| `/`             | gateway-service:3003 |
+
+| Path            | Backend                                         |
+| --------------- | ----------------------------------------------- |
+| `/api/users`    | user-service:3000 (rewritten to `/users`)       |
+| `/api/products` | product-service:3001 (rewritten to `/products`) |
+| `/api/orders`   | order-service:3002 (rewritten to `/orders`)     |
+| `/`             | gateway-service:3003                            |
+
+
+
+
+### Test with Host header (works on Docker driver)
 
 ```bash
+kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80
+```
+
+Port-forward ingress-nginx-controller 8080→80
+
+```bash
+curl -H "Host: microservices.local" http://127.0.0.1:8080/api/users
+curl -H "Host: microservices.local" http://127.0.0.1:8080/api/products
+curl -H "Host: microservices.local" http://127.0.0.1:8080/api/orders
+curl -H "Host: microservices.local" http://127.0.0.1:8080/health
+```
+
+Ingress curl — /api/users returns users JSONFull Ingress route tests (users / products / orders / health)
+
+### Optional: /etc/hosts + tunnel
+
+On the Docker driver, Minikube’s cluster IP is often unreachable from the host. Prefer:
+
+```bash
+echo "127.0.0.1 microservices.local" | sudo tee -a /etc/hosts
+minikube tunnel   # separate terminal; may prompt for password
 curl http://microservices.local/api/users
-curl http://microservices.local/api/products
-curl http://microservices.local/
 ```
+
+
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| `ImagePullBackOff` / `ErrImagePull` | Image not in Minikube Docker | Re-run `eval $(minikube docker-env)`, rebuild, set `imagePullPolicy: Never` |
-| Pod `CrashLoopBackOff` | App error or bad probe | `kubectl describe pod <name>` and `kubectl logs <name>` |
-| Probe failures | Wrong path/port | Use `/health` on the service port |
-| Gateway returns 500 | Backend not Ready / wrong Service name | Ensure Service names match DNS (`user-service`, etc.) and pods are Ready |
-| `Pending` pods | Insufficient resources | `minikube status`; increase `--memory` / `--cpus` and restart |
-| Port-forward connection refused | Service/pod not ready | Wait for Ready; check `kubectl get endpoints` |
-| Ingress 404 / no address | Addon or tunnel missing | `minikube addons enable ingress`; run `minikube tunnel` |
+
+| Symptom                             | Likely cause                 | Fix                                                                          |
+| ----------------------------------- | ---------------------------- | ---------------------------------------------------------------------------- |
+| `ImagePullBackOff` / `ErrImagePull` | Image not in Minikube Docker | `eval $(minikube docker-env)`, rebuild images, keep `imagePullPolicy: Never` |
+| `CrashLoopBackOff`                  | App or probe failure         | `kubectl describe pod <name>` and `kubectl logs <name>`                      |
+| Probe failures                      | Wrong path/port              | Confirm `/health` on the service port                                        |
+| Gateway returns 500                 | Backend not Ready / bad URL  | Check Service names and `kubectl get endpoints`                              |
+| Pods `Pending`                      | Not enough cluster resources | Restart Minikube with more CPU/memory                                        |
+| Port-forward refused                | Pod not Ready                | Wait for Ready; re-check `kubectl get pods`                                  |
+| Ingress 404 / no address            | Addon or tunnel missing      | `minikube addons enable ingress`; run `minikube tunnel`                      |
+
+
+Useful commands:
 
 ```bash
 kubectl describe pod <pod-name>
@@ -175,44 +315,35 @@ kubectl get endpoints
 minikube dashboard
 ```
 
+
+
 ## Screenshots
 
-Place under `screenshots/k8s/` (repo root):
+Assignment-required evidence (also embedded in the sections above):
 
-| File | Evidence |
-|------|----------|
-| `pods.png` | `kubectl get pods` |
-| `logs.png` | Logs showing service communication |
-| `service-test.png` | Port-forward / curl results |
 
-Docker Compose evidence stays in `screenshots/` (not under `k8s/`).
+| File                                                                      | What it shows                                            |
+| ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `[pods.png](../screenshots/k8s/pods.png)`                                 | Pods Running + ClusterIP Services + Endpoints            |
+| `[logs.png](../screenshots/k8s/logs.png)`                                 | Service logs + in-cluster gateway/user DNS curls         |
+| `[service-test.png](../screenshots/k8s/service-test.png)`                 | Gateway port-forward + curl health/users/products/orders |
+| `[minikube-status.png](../screenshots/k8s/minikube-status.png)`           | Minikube Running, node Ready                             |
+| `[service-test-browser.png](../screenshots/k8s/service-test-browser.png)` | Browser: `localhost:3003/api/users`                      |
+| `[ingress-enable.png](../screenshots/k8s/ingress-enable.png)`             | `minikube addons enable ingress`                         |
+| `[ingress-port-forward.png](../screenshots/k8s/ingress-port-forward.png)` | Ingress controller port-forward `8080→80`                |
+| `[ingress-curl-users.png](../screenshots/k8s/ingress-curl-users.png)`     | Ingress Host-header curl for `/api/users`                |
+| `[ingress-test.png](../screenshots/k8s/ingress-test.png)`                 | Full Ingress route test suite                            |
+
+
+
 
 ## Cleanup
 
 ```bash
-kubectl delete -f kubernetes/ingress/ --ignore-not-found
-kubectl delete -f kubernetes/services/
-kubectl delete -f kubernetes/deployments/
+kubectl delete -f ingress/ --ignore-not-found
+kubectl delete -f services/
+kubectl delete -f deployments/
 minikube stop
+# Optional full reset: minikube delete
 ```
 
-## Submission zip
-
-```bash
-mkdir -p /tmp/submission/screenshots
-cp -R kubernetes/deployments kubernetes/services kubernetes/README.md /tmp/submission/
-cp -R kubernetes/ingress /tmp/submission/ 2>/dev/null || true
-cp screenshots/k8s/*.png /tmp/submission/screenshots/
-(cd /tmp/submission && zip -r "$OLDPWD/submission.zip" .)
-```
-## Marks Overview
-
-| Area | Marks |
-|------|-------|
-| Deployments (images, resources, env, probes, labels) | 18 |
-| Services (ports, ClusterIP discovery) | 12 |
-| Minikube setup & validation | 15 |
-| Documentation & testing (this README + screenshots) | 5 |
-| Bonus: Ingress | Optional |
-
-See [../docs/checklist.md](../docs/checklist.md) and [../docs/k8s-plan.md](../docs/k8s-plan.md).
