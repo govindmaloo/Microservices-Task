@@ -50,8 +50,6 @@ The gateway reaches backends using Kubernetes Service DNS names via environment 
 | Gateway Service | 3003 | `gateway-service:latest` | `GET /health`, `GET/POST /api/*`             |
 
 
-
-
 ## What Each Deployment Includes
 
 Per assignment requirements, every Deployment has:
@@ -69,8 +67,6 @@ Every Service is **ClusterIP** with matching selectors for in-cluster discovery.
 - Docker Desktop (or Docker Engine)
 - [Minikube](https://minikube.sigs.k8s.io/docs/start/)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/)
-
-
 
 ## Project Structure
 
@@ -103,8 +99,6 @@ submission/
 
 > In this repository: manifests under `kubernetes/`, screenshots under `screenshots/k8s/`. Source/Dockerfiles are in `Microservices/`.
 
-
-
 ## 1. Minikube Setup
 
 ```bash
@@ -119,7 +113,7 @@ kubectl cluster-info
 kubectl get nodes
 ```
 
-Minikube status — cluster Running / node Ready
+Minikube status - cluster Running and node Ready
 
 ## 2. Build Container Images
 
@@ -131,8 +125,6 @@ docker build -t product-service:latest ./Microservices/product-service
 docker build -t order-service:latest ./Microservices/order-service
 docker build -t gateway-service:latest ./Microservices/gateway-service
 ```
-
-
 
 ## 3. Deploy with kubectl
 
@@ -165,8 +157,6 @@ Running pods, ClusterIP services, and endpoints
 
 ## 4. Test Service Communication
 
-
-
 ### Port-forward (recommended)
 
 ```bash
@@ -186,7 +176,7 @@ curl -X POST http://localhost:3003/api/orders \
   -d '{"userId": 1, "productId": 2}'
 ```
 
-Port-forward + curl tests via gatewayBrowser check — [http://localhost:3003/api/users](http://localhost:3003/api/users)
+Port-forward and curl tests via the gatewayBrowser check of localhost:3003/api/users
 
 Direct services:
 
@@ -200,8 +190,6 @@ kubectl port-forward svc/product-service 3001:3001
 kubectl port-forward svc/order-service 3002:3002
 # curl http://localhost:3002/orders
 ```
-
-
 
 ### In-cluster DNS (ClusterIP discovery)
 
@@ -217,8 +205,6 @@ curl http://product-service:3001/products
 curl http://order-service:3002/orders
 curl http://gateway-service:3003/api/users
 ```
-
-
 
 ### Logs
 
@@ -250,7 +236,7 @@ kubectl apply -f ingress/
 kubectl get ingress
 ```
 
-Enable Minikube ingress addon
+Enabling the Minikube ingress addon
 
 
 | Path            | Backend                                         |
@@ -261,15 +247,13 @@ Enable Minikube ingress addon
 | `/`             | gateway-service:3003                            |
 
 
-
-
 ### Test with Host header (works on Docker driver)
 
 ```bash
 kubectl port-forward -n ingress-nginx svc/ingress-nginx-controller 8080:80
 ```
 
-Port-forward ingress-nginx-controller 8080→80
+Port-forward of ingress-nginx-controller from 8080 to 80
 
 ```bash
 curl -H "Host: microservices.local" http://127.0.0.1:8080/api/users
@@ -278,7 +262,7 @@ curl -H "Host: microservices.local" http://127.0.0.1:8080/api/orders
 curl -H "Host: microservices.local" http://127.0.0.1:8080/health
 ```
 
-Ingress curl — /api/users returns users JSONFull Ingress route tests (users / products / orders / health)
+Ingress curl returning users JSONFull ingress route tests for users, products, orders and health
 
 ### Optional: /etc/hosts + tunnel
 
@@ -289,8 +273,6 @@ echo "127.0.0.1 microservices.local" | sudo tee -a /etc/hosts
 minikube tunnel   # separate terminal; may prompt for password
 curl http://microservices.local/api/users
 ```
-
-
 
 ## Troubleshooting
 
@@ -315,26 +297,22 @@ kubectl get endpoints
 minikube dashboard
 ```
 
-
-
 ## Screenshots
 
-Assignment-required evidence (also embedded in the sections above):
+All evidence lives in `screenshots/k8s/` and is embedded in the sections above.
 
 
-| File                                                                      | What it shows                                            |
-| ------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `[pods.png](../screenshots/k8s/pods.png)`                                 | Pods Running + ClusterIP Services + Endpoints            |
-| `[logs.png](../screenshots/k8s/logs.png)`                                 | Service logs + in-cluster gateway/user DNS curls         |
-| `[service-test.png](../screenshots/k8s/service-test.png)`                 | Gateway port-forward + curl health/users/products/orders |
-| `[minikube-status.png](../screenshots/k8s/minikube-status.png)`           | Minikube Running, node Ready                             |
-| `[service-test-browser.png](../screenshots/k8s/service-test-browser.png)` | Browser: `localhost:3003/api/users`                      |
-| `[ingress-enable.png](../screenshots/k8s/ingress-enable.png)`             | `minikube addons enable ingress`                         |
-| `[ingress-port-forward.png](../screenshots/k8s/ingress-port-forward.png)` | Ingress controller port-forward `8080→80`                |
-| `[ingress-curl-users.png](../screenshots/k8s/ingress-curl-users.png)`     | Ingress Host-header curl for `/api/users`                |
-| `[ingress-test.png](../screenshots/k8s/ingress-test.png)`                 | Full Ingress route test suite                            |
-
-
+| File                                                                    | What it shows                                               | Assignment |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------- | ---------- |
+| [pods.png](../screenshots/k8s/pods.png)                                 | Pods Running, ClusterIP Services, Endpoints                 | Required   |
+| [logs.png](../screenshots/k8s/logs.png)                                 | Service logs and in-cluster DNS curls                       | Required   |
+| [service-test.png](../screenshots/k8s/service-test.png)                 | Gateway port-forward with curl health/users/products/orders | Required   |
+| [minikube-status.png](../screenshots/k8s/minikube-status.png)           | Minikube Running, node Ready                                | Extra      |
+| [service-test-browser.png](../screenshots/k8s/service-test-browser.png) | Browser view of localhost:3003/api/users                    | Extra      |
+| [ingress-enable.png](../screenshots/k8s/ingress-enable.png)             | Enabling the Minikube ingress addon                         | Bonus      |
+| [ingress-port-forward.png](../screenshots/k8s/ingress-port-forward.png) | Ingress controller port-forward 8080 to 80                  | Bonus      |
+| [ingress-curl-users.png](../screenshots/k8s/ingress-curl-users.png)     | Ingress Host-header curl for /api/users                     | Bonus      |
+| [ingress-test.png](../screenshots/k8s/ingress-test.png)                 | Full ingress route test suite                               | Bonus      |
 
 
 ## Cleanup
